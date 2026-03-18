@@ -1,0 +1,17 @@
+# data involved
+data
+ingest/results
+venv
+database
+
+# ingest json files 
+ingest/content.json
+ingest/content_2.json
+ingest/parent_chunks.json
+ingest/pipeline_registry.json
+ingest/loaded_documents.json
+ingest/child_chunks.json
+ingest/excel_part.ipynb
+main_ingest.py
+
+
