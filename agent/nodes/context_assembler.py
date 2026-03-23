@@ -81,16 +81,30 @@ def assemble_context(state: dict) -> dict:
 
     total_tokens = 0
     trimmed_parents = []
+    dropped = 0
+    
     for doc in parent_documents:
         doc_tokens = _estimate_tokens(doc.page_content)
+        
         if total_tokens + doc_tokens <= MAX_CONTEXT_TOKENS:
             trimmed_parents.append(doc)
             total_tokens += doc_tokens
         else:
-            dropped = len(parent_documents) - len(trimmed_parents)
-            logger.info("Token budget reached (%d/%d). Dropping %d parent(s).",
-                        total_tokens, MAX_CONTEXT_TOKENS, dropped)
-            break
+            # If we haven't added ANY documents yet, and this single doc is too big,
+            # we should truncate it rather than returning absolutely nothing.
+            if total_tokens == 0:
+                # Rough truncation: keep characters proportional to token budget limit
+                char_limit = int((MAX_CONTEXT_TOKENS / doc_tokens) * len(doc.page_content))
+                doc.page_content = doc.page_content[:char_limit] + "\n...[内容省略]..."
+                trimmed_parents.append(doc)
+                total_tokens += MAX_CONTEXT_TOKENS
+                logger.warning(f"Document {doc.metadata.get('file_name', '')} is too large ({doc_tokens} tokens). Truncated to fit budget.")
+            else:
+                dropped += 1
+                
+    if dropped > 0:
+        logger.info("Token budget reached (%d/%d). Dropped %d lower-priority parent(s).",
+                    total_tokens, MAX_CONTEXT_TOKENS, dropped)
 
     logger.info("Context assembled: %d parent document(s), ~%d tokens",
                 len(trimmed_parents), total_tokens)

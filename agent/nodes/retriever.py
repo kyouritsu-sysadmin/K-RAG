@@ -69,9 +69,18 @@ def retrieve(state: dict) -> dict:
 
     try:
         results = collection.query(**query_kwargs)
+        
+        # Check if the filtered query returned zero results
+        if where_filter and (not results or not results.get("ids") or len(results["ids"]) == 0 or len(results["ids"][0]) == 0):
+            logger.warning("Filtered query returned 0 results. Retrying without filters to ensure broad recall.")
+            query_kwargs.pop("where", None)
+            where_filter = None
+            results = collection.query(**query_kwargs)
+
     except Exception as e:
         logger.warning("Filtered query failed (%s), retrying without filters.", e)
         query_kwargs.pop("where", None)
+        where_filter = None
         results = collection.query(**query_kwargs)
 
     children = []

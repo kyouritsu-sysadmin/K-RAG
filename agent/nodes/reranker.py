@@ -4,25 +4,15 @@ Node 3: Cross-Encoder Reranker
 Re-scores retrieved children using a cross-encoder that evaluates
 query-document pairs jointly for improved ranking accuracy.
 """
+import os
+import json
 import logging
 
 from langchain_core.documents import Document
-from config import RERANKER_MODEL, RERANKER_TOP_K, RERANKER_THRESHOLD
+from config import RERANKER_TOP_K, RERANKER_THRESHOLD
+from endpoints import hf_rerank
 
 logger = logging.getLogger(__name__)
-
-_reranker = None
-
-
-def _get_reranker():
-    """Lazily loads and caches the cross-encoder model."""
-    global _reranker
-    if _reranker is None:
-        from sentence_transformers import CrossEncoder
-        logger.info("Loading reranker model: %s", RERANKER_MODEL)
-        _reranker = CrossEncoder(RERANKER_MODEL)
-        logger.info("Reranker model loaded.")
-    return _reranker
 
 
 def rerank(state: dict) -> dict:
@@ -34,16 +24,37 @@ def rerank(state: dict) -> dict:
         logger.warning("No children to rerank.")
         return {"reranked_children": []}
 
-    model = _get_reranker()
-    pairs = [(refined_query, doc.page_content) for doc in children]
-    scores = model.predict(pairs)
+    documents_text = [doc.page_content for doc in children]
+    scores = hf_rerank(refined_query, documents_text)
 
+    # Dump all 20 candidates to a JSON file for the user to review
+    debug_data = []
+    
     scored_docs = []
     for doc, score in zip(children, scores):
         float_score = float(score)
+        
+        # Save to debug data BEFORE applying threshold
+        debug_data.append({
+            "score": round(float_score, 4),
+            "original_cosine": doc.metadata.get("cosine_similarity", 0),
+            "file_name": doc.metadata.get("file_name", "N/A"),
+            "content": doc.page_content,
+        })
+        
         if float_score >= RERANKER_THRESHOLD:
             doc.metadata["reranker_score"] = round(float_score, 4)
             scored_docs.append(doc)
+
+    # Sort debug data by score descending and write it out
+    debug_data.sort(key=lambda x: x["score"], reverse=True)
+    debug_file = os.path.join(os.path.dirname(__file__), "..", "..", "reranker_debug.json")
+    try:
+        with open(debug_file, "w", encoding="utf-8") as f:
+            json.dump(debug_data, f, ensure_ascii=False, indent=2)
+        logger.info(f"Saved {len(debug_data)} candidate scores to {debug_file} for inspection.")
+    except Exception as e:
+        logger.warning(f"Could not save reranker debug file: {e}")
 
     scored_docs.sort(key=lambda d: d.metadata["reranker_score"], reverse=True)
     top_docs = scored_docs[:RERANKER_TOP_K]

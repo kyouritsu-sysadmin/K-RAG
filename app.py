@@ -15,6 +15,10 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     datefmt="%H:%M:%S",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(str(Path(__file__).parent / "pipeline_execution.log"), encoding="utf-8")
+    ]
 )
 
 import streamlit as st
@@ -75,8 +79,8 @@ with st.sidebar:
     st.markdown("""
     **モデル構成:**
     - Embedding: `bge-m3`
-    - LLM: `qwen2.5:7b`
-    - Reranker: `bge-reranker-v2-m3`
+    - LLM: HF API (`Qwen/QwQ-32B-Preview`)
+    - Reranker: HF API (`bge-reranker-v2-m3`)
     
     **パイプライン:**
     1. クエリ変換

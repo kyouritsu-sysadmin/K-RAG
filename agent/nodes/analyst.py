@@ -5,9 +5,7 @@ Generates a grounded, cited answer from assembled parent documents.
 """
 import logging
 
-import ollama
-
-from config import LLM_MODEL
+from endpoints import hf_chat_completion
 from agent.prompts import ANALYST_SYSTEM, ANALYST_USER, NO_RESULTS_RESPONSE
 
 logger = logging.getLogger(__name__)
@@ -66,13 +64,12 @@ def analyze(state: dict) -> dict:
 
     context = _build_context_string(parent_documents)
 
-    response = ollama.chat(
-        model=LLM_MODEL,
+    response = hf_chat_completion(
         messages=[
             {"role": "system", "content": ANALYST_SYSTEM},
             {"role": "user", "content": ANALYST_USER.format(context=context, raw_query=raw_query)},
         ],
-        options={"temperature": 0.1},
+        temperature=0.1,
     )
 
     final_answer = response["message"]["content"]

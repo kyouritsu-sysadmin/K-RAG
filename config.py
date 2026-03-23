@@ -12,14 +12,16 @@ CHROMA_COLLECTION = "manufacturing_chunks"
 
 # Models
 EMBEDDING_MODEL = "bge-m3"
-LLM_MODEL = "qwen2.5:7b"
-RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+
+# Hugging Face Endpoints Models
+HF_LLM_MODEL = "Qwen/Qwen3.5-9B:together" # Qwen reasoning model (9B)
+HF_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
 
 # Retrieval tuning
 VECTOR_SEARCH_K = 20
-RERANKER_TOP_K = 5
-RERANKER_THRESHOLD = 0.5
-MAX_CONTEXT_TOKENS = 6000
+RERANKER_TOP_K = 20
+RERANKER_THRESHOLD = 0.0
+MAX_CONTEXT_TOKENS = 24000
 
 # Ollama connection
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")

@@ -8,9 +8,7 @@ import re
 import json
 import logging
 
-import ollama
-
-from config import LLM_MODEL
+from endpoints import hf_chat_completion
 from agent.prompts import QUERY_REFORMULATOR_SYSTEM, QUERY_REFORMULATOR_USER
 
 logger = logging.getLogger(__name__)
@@ -69,13 +67,12 @@ def reformulate_query(state: dict) -> dict:
     """LangGraph node: raw_query -> refined_query + metadata_filters."""
     raw_query = state["raw_query"]
 
-    response = ollama.chat(
-        model=LLM_MODEL,
+    response = hf_chat_completion(
         messages=[
             {"role": "system", "content": QUERY_REFORMULATOR_SYSTEM},
             {"role": "user", "content": QUERY_REFORMULATOR_USER.format(raw_query=raw_query)},
         ],
-        options={"temperature": 0.0},
+        temperature=0.0,
     )
 
     parsed = _parse_llm_json(response["message"]["content"])
