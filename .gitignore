@@ -5,7 +5,7 @@ venv
 database
 
 __pycache__
-agent/__pycache__
+rag/__pycache__
 .env
 ingest json files
 ingest/content.json
@@ -15,9 +15,10 @@ ingest/pipeline_registry.json
 ingest/loaded_documents.json
 ingest/child_chunks.json
 ingest/excel_part.ipynb
+ingest/inspect_data.py
 ingest/.ipynb_checkpoints
 
-
+reranker_debug.json
+pipeline_execution.log
 main_ingest.py
-
-
+endpoints.py
