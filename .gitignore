@@ -1,24 +1,35 @@
-# data involved
-data
-ingest/results
-venv
-database
+# Python cache (recursive - matches all nested __pycache__ dirs)
+**/__pycache__/
+*.py[cod]
+*.pyo
 
-__pycache__
-rag/__pycache__
+# Environment variables (contains secrets)
 .env
-ingest json files
+
+# Virtual environments
+venv/
+.venv/
+
+# Data and database (large local files)
+data/
+database/
+
+# Ingest outputs
+ingest/results/
 ingest/content.json
 ingest/content_2.json
 ingest/parent_chunks.json
 ingest/pipeline_registry.json
 ingest/loaded_documents.json
 ingest/child_chunks.json
-ingest/excel_part.ipynb
 ingest/inspect_data.py
-ingest/.ipynb_checkpoints
 
+
+# Debug / logs
 reranker_debug.json
 pipeline_execution.log
-main_ingest.py
+
+# One-off scripts
+
 endpoints.py
+security_audit_report.md

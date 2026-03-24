@@ -10,8 +10,13 @@ import logging
 from pathlib import Path
 
 from langchain_core.documents import Document
+from dotenv import load_dotenv
 
-from config import PARENT_STORE_DIR, MAX_CONTEXT_TOKENS
+load_dotenv()
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PARENT_STORE_DIR = str(PROJECT_ROOT / os.getenv("PARENT_STORE_DIR", "database/parent_store"))
+MAX_CONTEXT_TOKENS = int(os.getenv("MAX_CONTEXT_TOKENS", "28000"))
 
 logger = logging.getLogger(__name__)
 

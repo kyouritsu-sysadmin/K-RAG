@@ -3,18 +3,22 @@ Node 2: Vector Search Retriever
 
 Queries ChromaDB with cosine similarity and optional metadata filtering.
 """
+import os
 import logging
+from pathlib import Path
 
 import chromadb
 import ollama
 from langchain_core.documents import Document
+from dotenv import load_dotenv
 
-from config import (
-    CHROMA_PERSIST_DIR,
-    CHROMA_COLLECTION,
-    EMBEDDING_MODEL,
-    VECTOR_SEARCH_K,
-)
+load_dotenv()
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CHROMA_PERSIST_DIR = str(PROJECT_ROOT / os.getenv("CHROMA_PERSIST_DIR", "database/chroma_db"))
+CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "manufacturing_chunks")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "bge-m3")
+VECTOR_SEARCH_K = int(os.getenv("VECTOR_SEARCH_K", "20"))
 
 logger = logging.getLogger(__name__)
 

@@ -9,8 +9,13 @@ import json
 import logging
 
 from langchain_core.documents import Document
-from config import RERANKER_TOP_K, RERANKER_THRESHOLD
+from dotenv import load_dotenv
 from endpoints import hf_rerank
+
+load_dotenv()
+
+RERANKER_TOP_K = int(os.getenv("RERANKER_TOP_K", "20"))
+RERANKER_THRESHOLD = float(os.getenv("RERANKER_THRESHOLD", "0.55"))
 
 logger = logging.getLogger(__name__)
 
