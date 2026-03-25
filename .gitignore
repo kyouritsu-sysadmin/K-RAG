@@ -24,6 +24,7 @@ ingest/loaded_documents.json
 ingest/child_chunks.json
 ingest/inspect_data.py
 
+__pycache__
 
 # Debug / logs
 reranker_debug.json
