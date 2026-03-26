@@ -1,0 +1,4 @@
+# Development / testing dependencies (not installed in production)
+pytest>=8.0.0
+pre-commit>=3.5.0
+detect-secrets>=1.5.0

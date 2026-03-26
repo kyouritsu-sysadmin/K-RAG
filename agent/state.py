@@ -7,10 +7,11 @@ from langchain_core.documents import Document
 
 class AgentState(TypedDict):
     raw_query: str
-    refined_query: str
+    refined_queries: List[str]
     metadata_filters: Optional[dict]
     retrieved_children: List[Document]
     reranked_children: List[Document]
-    parent_documents: List[Document]
+    context_documents: List[Document]
     final_answer: str
-    citations: List[str]
+    citations: List[dict]
+    error_message: Optional[str]

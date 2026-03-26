@@ -1,0 +1,56 @@
+repos:
+  # ── Detect secrets / credentials ───────────────────────────────────────────
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ['--baseline', '.secrets.baseline']
+        exclude: >
+          (?x)^(
+            requirements\.txt|
+            .*\.lock|
+            venv/.*
+          )$
+
+  # ── General file hygiene ────────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # Block accidental commits of .env files
+      - id: check-added-large-files
+        args: ['--maxkb=500']
+      - id: check-ast
+      - id: check-json
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      # Prevent committing .env or secret key files
+      - id: check-dotenv-variables
+
+  # ── Block specific forbidden file patterns ──────────────────────────────────
+  - repo: local
+    hooks:
+      - id: no-env-files
+        name: Block .env files
+        entry: "Committing .env files is forbidden. Remove from staging."
+        language: fail
+        files: '^\.env$|^\.env\.'
+
+      - id: no-log-files
+        name: Block log files
+        entry: "Committing log files is forbidden. Remove from staging."
+        language: fail
+        files: '\.log$'
+
+      - id: no-debug-json
+        name: Block debug JSON artifacts
+        entry: "Committing debug JSON files is forbidden. Remove from staging."
+        language: fail
+        files: 'debug_.*\.json$|reranker_debug\.json$'
+
+      - id: no-pipeline-log
+        name: Block pipeline execution log
+        entry: "Committing pipeline_execution.log is forbidden."
+        language: fail
+        files: 'pipeline_execution\.log$'

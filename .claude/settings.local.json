@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(\"c:\\\\Users\\\\9028\\\\Kyoritsu\\\\Projects\\\\MultiAgentic RAG\\\\venv\\\\Scripts\\\\python.exe\" -c \"import anthropic; print\\(''anthropic ok''\\)\")"
+    ]
+  }
+}

@@ -38,10 +38,18 @@ def _check_reranked(state: dict) -> str:
     return "no_results"
 
 
+def _check_reformulator(state: dict) -> str:
+    """Routes to no_results if the input guardrail blocked the query."""
+    if state.get("error_message"):
+        return "blocked"
+    return "ok"
+
+
 def _no_results_handler(state: dict) -> dict:
-    """Returns a structured no-results response."""
+    """Returns a structured no-results response, surfacing guardrail errors when present."""
     logger.info("Pipeline terminated: no relevant documents found.")
-    return {"final_answer": NO_RESULTS_RESPONSE, "citations": []}
+    answer = state.get("error_message") or NO_RESULTS_RESPONSE
+    return {"final_answer": answer, "citations": []}
 
 
 def create_graph():
@@ -57,7 +65,10 @@ def create_graph():
 
     workflow.set_entry_point("query_reformulator")
 
-    workflow.add_edge("query_reformulator", "retriever")
+    workflow.add_conditional_edges(
+        "query_reformulator", _check_reformulator,
+        {"ok": "retriever", "blocked": "no_results"},
+    )
 
     workflow.add_conditional_edges(
         "retriever", _check_retrieved,

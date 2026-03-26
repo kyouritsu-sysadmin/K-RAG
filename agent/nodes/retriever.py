@@ -1,16 +1,13 @@
-"""
-Node 2: Vector Search Retriever
-
-Queries ChromaDB with cosine similarity and optional metadata filtering.
-"""
 import os
+import json
 import logging
 from pathlib import Path
-
 import chromadb
 import ollama
 from langchain_core.documents import Document
 from dotenv import load_dotenv
+
+from tracing import get_langfuse, observe
 
 load_dotenv()
 
@@ -18,9 +15,39 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CHROMA_PERSIST_DIR = str(PROJECT_ROOT / os.getenv("CHROMA_PERSIST_DIR", "database/chroma_db"))
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "manufacturing_chunks")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "bge-m3")
-VECTOR_SEARCH_K = int(os.getenv("VECTOR_SEARCH_K", "20"))
+VECTOR_SEARCH_K = int(os.getenv("VECTOR_SEARCH_K", "10"))
+
+_LOG_DIR = PROJECT_ROOT / "logs"
 
 logger = logging.getLogger(__name__)
+
+
+def _write_retrieval_log(
+    documents: list,
+    refined_queries: list,
+    metadata_filters,
+) -> None:
+    try:
+        _LOG_DIR.mkdir(exist_ok=True)
+        payload = {
+            "refined_queries": refined_queries,
+            "metadata_filters": metadata_filters,
+            "num_retrieved": len(documents),
+            "documents": [
+                {
+                    "retrieval_rank": doc.metadata.get("retrieval_rank"),
+                    "cosine_similarity": doc.metadata.get("cosine_similarity"),
+                    "file_name": doc.metadata.get("file_name", ""),
+                    "parent_id": doc.metadata.get("parent_id", ""),
+                    "content": doc.page_content,
+                }
+                for doc in documents
+            ],
+        }
+        with open(_LOG_DIR / "retrieval.json", "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+    except OSError as exc:
+        logger.warning("Could not write retrieval log: %s", type(exc).__name__)
 
 
 def _build_where_filter(metadata_filters: dict | None) -> dict | None:
@@ -45,27 +72,57 @@ def _build_where_filter(metadata_filters: dict | None) -> dict | None:
     else:
         return {"$and": conditions}
 
-
 def _get_collection():
     """Returns the ChromaDB collection handle."""
     client = chromadb.PersistentClient(path=CHROMA_PERSIST_DIR)
     return client.get_collection(name=CHROMA_COLLECTION)
 
-
+@observe(name="retriever", as_type="retriever")
 def retrieve(state: dict) -> dict:
-    """LangGraph node: refined_query + metadata_filters -> retrieved_children."""
-    refined_query = state.get("refined_query", state.get("raw_query", ""))
+    """LangGraph node: refined_queries + metadata_filters -> retrieved_children."""
+
+    lf = get_langfuse()
+
+    # 1. Pull the list of queries from state (fallback to raw_query if missing)
+    raw_query = state.get("raw_query", "")
+    refined_queries = state.get("refined_queries") or [raw_query]
     metadata_filters = state.get("metadata_filters")
 
-    response = ollama.embed(model=EMBEDDING_MODEL, input=refined_query)
-    query_embedding = response["embeddings"][0]
+    if lf:
+        lf.update_current_span(
+            input={"num_queries": len(refined_queries), "metadata_filters": metadata_filters}
+        )
+
+    # 2. Generate embeddings for ALL query variations
+    query_embeddings = []
+    for q in refined_queries:
+        try:
+            response = ollama.embed(model=EMBEDDING_MODEL, input=q)
+            # Handle potential differences in Ollama API responses
+            emb = response.get("embeddings", [response.get("embedding")])[0]
+            if emb:
+                query_embeddings.append(emb)
+        except Exception as e:
+            logger.error("Failed to embed query variation: %s", type(e).__name__)
+
+    # Fallback if all embeddings fail
+    if not query_embeddings:
+        logger.warning("All embeddings failed. Cannot retrieve documents.")
+        if lf:
+            lf.update_current_span(
+                output={"num_retrieved": 0},
+                level="WARNING",
+                status_message="all_embeddings_failed",
+            )
+        return {"retrieved_children": []}
 
     where_filter = _build_where_filter(metadata_filters)
     collection = _get_collection()
 
+    # 3. Query ChromaDB with multiple embeddings at once
     query_kwargs = {
-        "query_embeddings": [query_embedding],
-        "n_results": VECTOR_SEARCH_K,
+        "query_embeddings": query_embeddings,
+        "n_results": VECTOR_SEARCH_K, # This gets K results PER query
         "include": ["documents", "metadatas", "distances"],
     }
     if where_filter:
@@ -74,29 +131,59 @@ def retrieve(state: dict) -> dict:
     try:
         results = collection.query(**query_kwargs)
         
-        # Check if the filtered query returned zero results
-        if where_filter and (not results or not results.get("ids") or len(results["ids"]) == 0 or len(results["ids"][0]) == 0):
-            logger.warning("Filtered query returned 0 results. Retrying without filters to ensure broad recall.")
+        # Check if the filtered query returned zero results across ALL queries
+        has_results = results and results.get("ids") and any(len(ids) > 0 for ids in results["ids"])
+        
+        if where_filter and not has_results:
+            logger.warning("Filtered queries returned 0 results. Retrying without filters.")
             query_kwargs.pop("where", None)
             where_filter = None
             results = collection.query(**query_kwargs)
 
     except Exception as e:
-        logger.warning("Filtered query failed (%s), retrying without filters.", e)
+        logger.warning("Filtered query failed (%s); retrying without filters.", type(e).__name__)
         query_kwargs.pop("where", None)
         where_filter = None
         results = collection.query(**query_kwargs)
 
+    # 4. Deduplicate and Merge Results
+    # Because multiple queries might return the same chunk, we need to deduplicate 
+    # and keep the version with the best (lowest) distance score.
+    unique_chunks = {}
+    
+    if results and results.get("ids"):
+        # Chroma returns lists of lists when given multiple query embeddings
+        for q_idx in range(len(results["ids"])):
+            for c_idx in range(len(results["ids"][q_idx])):
+                chunk_id = results["ids"][q_idx][c_idx]
+                distance = results["distances"][q_idx][c_idx]
+                
+                # If we haven't seen this chunk, or if this query found it with a better score
+                if chunk_id not in unique_chunks or distance < unique_chunks[chunk_id]["distance"]:
+                    unique_chunks[chunk_id] = {
+                        "content": results["documents"][q_idx][c_idx],
+                        "metadata": results["metadatas"][q_idx][c_idx] or {},
+                        "distance": distance
+                    }
+
+    # 5. Format into Langchain Documents and sort by best distance
+    sorted_unique_chunks = sorted(unique_chunks.values(), key=lambda x: x["distance"])
+    
     children = []
-    if results and results["ids"] and results["ids"][0]:
-        for i in range(len(results["ids"][0])):
-            meta = results["metadatas"][0][i] if results["metadatas"] else {}
-            content = results["documents"][0][i] if results["documents"] else ""
-            distance = results["distances"][0][i] if results["distances"] else 1.0
+    for rank, chunk_data in enumerate(sorted_unique_chunks):
+        meta = chunk_data["metadata"]
+        dist = chunk_data["distance"]
+        
+        meta["cosine_similarity"] = round((1 - dist) * 100, 2)
+        meta["retrieval_rank"] = rank + 1
+        
+        children.append(Document(page_content=chunk_data["content"], metadata=meta))
 
-            meta["cosine_similarity"] = round((1 - distance) * 100, 2)
-            meta["retrieval_rank"] = i + 1
-            children.append(Document(page_content=content, metadata=meta))
+    logger.info("Retrieved %d unique children from %d query variations%s",
+                len(children), len(query_embeddings), " (filtered)" if where_filter else "")
 
-    logger.info("Retrieved %d children%s", len(children), " (filtered)" if where_filter else "")
+    _write_retrieval_log(children, refined_queries, metadata_filters)
+
+    if lf:
+        lf.update_current_span(output={"num_retrieved": len(children)})
     return {"retrieved_children": children}

@@ -5,10 +5,13 @@
 
 # Environment variables (contains secrets)
 .env
+.env.*
+*.env
 
 # Virtual environments
 venv/
 .venv/
+env/
 
 # Data and database (large local files)
 data/
@@ -26,11 +29,20 @@ ingest/inspect_data.py
 
 __pycache__
 
-# Debug / logs
+# Logs and debug artifacts
+logs/
+*.log
+debug_*.json
 reranker_debug.json
 pipeline_execution.log
 
-# One-off scripts
+# Credentials / keys
+*.pem
+*.key
+*.p12
 
+# One-off scripts / sensitive docs
 endpoints.py
 security_audit_report.md
+security_audit_overview.md
+test_pipeline.py
