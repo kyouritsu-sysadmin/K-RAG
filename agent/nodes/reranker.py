@@ -55,6 +55,21 @@ def rerank(state: dict) -> dict:
             lf.update_current_span(level="ERROR", status_message="score_count_mismatch")
         return {"reranked_children": []}
 
+    # Fallback: if the reranker API returned all zeros (network failure / bad response),
+    # use cosine similarity so the pipeline can still produce results.
+    if all(s == 0.0 for s in scores):
+        logger.warning(
+            "Reranker returned all-zero scores — falling back to cosine similarity ranking."
+        )
+        scores = [
+            doc.metadata.get("cosine_similarity", 0.0) / 100.0
+            for doc in children
+        ]
+        if lf:
+            lf.update_current_span(
+                level="WARNING", status_message="reranker_fallback_cosine"
+            )
+
     # 2. Filter by threshold; collect debug data in a single pass
     debug_data: list[dict] = []
     scored_docs: list[Document] = []
