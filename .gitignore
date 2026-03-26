@@ -42,7 +42,6 @@ pipeline_execution.log
 *.p12
 
 # One-off scripts / sensitive docs
-endpoints.py
 security_audit_report.md
 security_audit_overview.md
 test_pipeline.py
