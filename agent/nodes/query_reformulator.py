@@ -59,7 +59,7 @@ def reformulate_query(state: dict) -> dict:
     3. Falls back to the sanitised raw query on any LLM or parse failure.
     """
     lf = get_langfuse()
-    raw_query: str = state.get("raw_query", "")
+    raw_query: str = state.get("raw_query")
 
     if lf:
         lf.update_current_span(input={"raw_query": raw_query})
