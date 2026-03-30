@@ -57,7 +57,7 @@ async def chat(query: ChatRequest):
         result = await graph.ainvoke(input={"raw_query": user_query})
 
         return ChatResponse(
-            final_answer = result['final_answer'],
+            answers = result['final_answer'],
             citations = result['citations']
         )
 

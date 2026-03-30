@@ -10,6 +10,5 @@ class Citation(BaseModel):
     folder: str
 
 class ChatResponse(BaseModel):
-    final_answer: str
+    answers: str
     citations : List[Citation]
-
