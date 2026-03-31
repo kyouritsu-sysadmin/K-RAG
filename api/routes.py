@@ -51,10 +51,11 @@ async def chat(query: ChatRequest):
 
     try: 
         user_query = query.raw_query
+        model_name = query.model_name or "Kyoritsu AI"
 
         graph = create_graph()
 
-        result = await graph.ainvoke(input={"raw_query": user_query})
+        result = await graph.ainvoke(input={"raw_query": user_query, "model_name": model_name})
 
         return ChatResponse(
             answers = result['final_answer'],
@@ -63,9 +64,9 @@ async def chat(query: ChatRequest):
 
     except Exception as e:
 
-        logger.error("RAG pipeline error")
+        logger.exception("RAG pipeline error")
 
         raise HTTPException(
             status_code = 500,
-            detail = str(e)
+            detail = "Internal Server Error"
         )

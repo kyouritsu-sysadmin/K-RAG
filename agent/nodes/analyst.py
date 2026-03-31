@@ -2,7 +2,7 @@ import json
 import logging
 from pathlib import Path
 
-from endpoints import hf_chat_completion
+from endpoints import hf_chat_completion, claude_chat_completion
 from agent.prompts import ANALYST_SYSTEM, ANALYST_USER, NO_RESULTS_RESPONSE
 from agent.nodes.quadrails import context_guardrail
 from tracing import get_langfuse, observe
@@ -108,13 +108,24 @@ def analyze(state: dict) -> dict:
 
     _write_context_log(context_string, citations)
 
-    response = hf_chat_completion(
-        messages=[
-            {"role": "system", "content": ANALYST_SYSTEM},
-            {"role": "user", "content": ANALYST_USER.format(context=context_string, raw_query=raw_query)},
-        ],
-        temperature=0.0,
-    )
+    model_name = state.get("model_name", "")
+
+    if "Claude" in model_name:
+        response = claude_chat_completion(
+            messages=[
+                {"role": "system", "content": ANALYST_SYSTEM},
+                {"role": "user", "content": ANALYST_USER.format(context=context_string, raw_query=raw_query)},
+            ],
+            temperature=0.0,
+        )
+    else:
+        response = hf_chat_completion(
+            messages=[
+                {"role": "system", "content": ANALYST_SYSTEM},
+                {"role": "user", "content": ANALYST_USER.format(context=context_string, raw_query=raw_query)},
+            ],
+            temperature=0.0,
+        )
 
     final_answer = response["message"]["content"]
 

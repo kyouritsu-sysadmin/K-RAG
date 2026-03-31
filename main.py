@@ -13,7 +13,7 @@ app = FastAPI(
 )
 
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts = '*')
-app.add_middleware(CORSMiddleware, allow_origins = ['*'], allow_credentials = True, allow_methods = ['*'], allow_headers = ['*'])
+app.add_middleware(CORSMiddleware, allow_origins = ['http://localhost:3000'], allow_credentials = True, allow_methods = ['*'], allow_headers = ['*'])
 
 app.include_router(base_router)
 app.include_router(chat_router)
