@@ -52,6 +52,37 @@ def _no_results_handler(state: dict) -> dict:
     return {"final_answer": answer, "citations": []}
 
 
+def create_context_graph():
+    """Builds a graph that stops after context assembly (no analyst node).
+    Used by the streaming endpoint to get context_documents before streaming tokens."""
+    workflow = StateGraph(AgentState)
+
+    workflow.add_node("query_reformulator", reformulate_query)
+    workflow.add_node("retriever", retrieve)
+    workflow.add_node("reranker", rerank)
+    workflow.add_node("context_assembler", assemble_context)
+    workflow.add_node("no_results", _no_results_handler)
+
+    workflow.set_entry_point("query_reformulator")
+
+    workflow.add_conditional_edges(
+        "query_reformulator", _check_reformulator,
+        {"ok": "retriever", "blocked": "no_results"},
+    )
+    workflow.add_conditional_edges(
+        "retriever", _check_retrieved,
+        {"has_results": "reranker", "no_results": "no_results"},
+    )
+    workflow.add_conditional_edges(
+        "reranker", _check_reranked,
+        {"has_reranked": "context_assembler", "no_results": "no_results"},
+    )
+    workflow.add_edge("context_assembler", END)
+    workflow.add_edge("no_results", END)
+
+    return workflow.compile()
+
+
 def create_graph():
     """Builds and compiles the LangGraph StateGraph."""
     workflow = StateGraph(AgentState)
