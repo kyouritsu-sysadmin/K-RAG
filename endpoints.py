@@ -24,13 +24,13 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 
-_HF_API_KEY = os.getenv("HF_API_KEY")
+_HF_API_KEY = os.getenv("HF_TOKEN")
 _HF_LLM_MODEL = os.getenv("HF_LLM_MODEL", "Qwen/Qwen3.5-27B")
 _HF_RERANKER_MODEL = os.getenv("HF_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
 
 # Timeout (connect_timeout_seconds, read_timeout_seconds)
-_LLM_TIMEOUT: tuple[int, int] = (100, 120)
-_RERANKER_TIMEOUT: tuple[int, int] = (100, 120)
+_LLM_TIMEOUT: tuple[int, int] = (120, 120)
+_RERANKER_TIMEOUT: tuple[int, int] = (120, 120)
 _ANTHROPIC_TIMEOUT: float = 30.0
 _USER_ERROR_MSG = "エラーが発生しました。しばらくしてからもう一度お試しください。"
 
