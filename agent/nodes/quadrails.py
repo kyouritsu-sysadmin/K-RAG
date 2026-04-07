@@ -5,7 +5,7 @@ from langchain_core.runnables import RunnableLambda
 logger = logging.getLogger(__name__)
 
 # --- Configuration ---
-_MAX_QUERY_LENGTH = 300    # Pipeline-level limit (app.py enforces 1000 at the UI boundary)
+_MAX_QUERY_LENGTH = 1000    # Pipeline-level limit (app.py enforces 1000 at the UI boundary)
 _MIN_CONTEXT_LENGTH = 100  # Minimum chars for context to be considered meaningful
 
 # Injection patterns — covers English jailbreak phrases and Japanese equivalents.

@@ -1,5 +1,6 @@
 import os
 import json
+import asyncio
 import logging
 from pathlib import Path
 import chromadb
@@ -77,6 +78,16 @@ def _get_collection():
     client = chromadb.PersistentClient(path=CHROMA_PERSIST_DIR)
     return client.get_collection(name=CHROMA_COLLECTION)
 
+def _embed_query(query: str) -> list | None:
+    """Embeds a single query string via Ollama. Returns None on failure."""
+    try:
+        response = ollama.embed(model=EMBEDDING_MODEL, input=query)
+        emb = response.get("embeddings", [response.get("embedding")])[0]
+        return emb if emb else None
+    except Exception as exc:
+        logger.error("Failed to embed query '%s…': %s", query[:40], type(exc).__name__)
+        return None
+
 @observe(name="retriever", as_type="retriever")
 def retrieve(state: dict) -> dict:
     """LangGraph node: refined_queries + metadata_filters -> retrieved_children."""
@@ -93,17 +104,25 @@ def retrieve(state: dict) -> dict:
             input={"num_queries": len(refined_queries), "metadata_filters": metadata_filters}
         )
 
-    # 2. Generate embeddings for ALL query variations
-    query_embeddings = []
-    for q in refined_queries:
-        try:
-            response = ollama.embed(model=EMBEDDING_MODEL, input=q)
-            # Handle potential differences in Ollama API responses
-            emb = response.get("embeddings", [response.get("embedding")])[0]
-            if emb:
-                query_embeddings.append(emb)
-        except Exception as e:
-            logger.error("Failed to embed query variation: %s", type(e).__name__)
+    # 2. Embed ALL query variations concurrently via a thread pool
+    #    (Ollama is a local HTTP server; sequential calls waste wall-clock time)
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+    async def _embed_all():
+        tasks = [
+            asyncio.to_thread(_embed_query, q)
+            for q in refined_queries
+        ]
+        return await asyncio.gather(*tasks)
+
+    raw_embeddings = loop.run_until_complete(_embed_all()) if not loop.is_running() else [
+        _embed_query(q) for q in refined_queries
+    ]
+    query_embeddings = [e for e in raw_embeddings if e is not None]
 
     # Fallback if all embeddings fail
     if not query_embeddings:

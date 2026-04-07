@@ -12,7 +12,7 @@ Usage:
 import logging
 
 from langgraph.graph import StateGraph, END
-
+from functools import lru_cache
 from agent.state import AgentState
 from agent.prompts import NO_RESULTS_RESPONSE
 from agent.nodes.query_reformulator import reformulate_query
@@ -52,69 +52,52 @@ def _no_results_handler(state: dict) -> dict:
     return {"final_answer": answer, "citations": []}
 
 
+def _build_base_workflow() -> StateGraph:
+    """Helper to construct the shared base nodes and edges for the StateGraph."""
+    workflow = StateGraph(AgentState)
+
+    workflow.add_node("query_reformulator", reformulate_query)
+    workflow.add_node("retriever", retrieve)
+    workflow.add_node("reranker", rerank)
+    workflow.add_node("context_assembler", assemble_context)
+    workflow.add_node("no_results", _no_results_handler)
+
+    workflow.set_entry_point("query_reformulator")
+
+    workflow.add_conditional_edges(
+        "query_reformulator", _check_reformulator,
+        {"ok": "retriever", "blocked": "no_results"},
+    )
+    workflow.add_conditional_edges(
+        "retriever", _check_retrieved,
+        {"has_results": "reranker", "no_results": "no_results"},
+    )
+    workflow.add_conditional_edges(
+        "reranker", _check_reranked,
+        {"has_reranked": "context_assembler", "no_results": "no_results"},
+    )
+    workflow.add_edge("no_results", END)
+    
+    return workflow
+
+
+@lru_cache(maxsize=1)
 def create_context_graph():
     """Builds a graph that stops after context assembly (no analyst node).
     Used by the streaming endpoint to get context_documents before streaming tokens."""
-    workflow = StateGraph(AgentState)
-
-    workflow.add_node("query_reformulator", reformulate_query)
-    workflow.add_node("retriever", retrieve)
-    workflow.add_node("reranker", rerank)
-    workflow.add_node("context_assembler", assemble_context)
-    workflow.add_node("no_results", _no_results_handler)
-
-    workflow.set_entry_point("query_reformulator")
-
-    workflow.add_conditional_edges(
-        "query_reformulator", _check_reformulator,
-        {"ok": "retriever", "blocked": "no_results"},
-    )
-    workflow.add_conditional_edges(
-        "retriever", _check_retrieved,
-        {"has_results": "reranker", "no_results": "no_results"},
-    )
-    workflow.add_conditional_edges(
-        "reranker", _check_reranked,
-        {"has_reranked": "context_assembler", "no_results": "no_results"},
-    )
+    workflow = _build_base_workflow()
     workflow.add_edge("context_assembler", END)
-    workflow.add_edge("no_results", END)
-
     return workflow.compile()
 
 
+@lru_cache(maxsize=1)
 def create_graph():
-    """Builds and compiles the LangGraph StateGraph."""
-    workflow = StateGraph(AgentState)
-
-    workflow.add_node("query_reformulator", reformulate_query)
-    workflow.add_node("retriever", retrieve)
-    workflow.add_node("reranker", rerank)
-    workflow.add_node("context_assembler", assemble_context)
+    """Builds and compiles the full LangGraph StateGraph."""
+    workflow = _build_base_workflow()
     workflow.add_node("analyst", analyze)
-    workflow.add_node("no_results", _no_results_handler)
-
-    workflow.set_entry_point("query_reformulator")
-
-    workflow.add_conditional_edges(
-        "query_reformulator", _check_reformulator,
-        {"ok": "retriever", "blocked": "no_results"},
-    )
-
-    workflow.add_conditional_edges(
-        "retriever", _check_retrieved,
-        {"has_results": "reranker", "no_results": "no_results"},
-    )
-
-    workflow.add_conditional_edges(
-        "reranker", _check_reranked,
-        {"has_reranked": "context_assembler", "no_results": "no_results"},
-    )
-
     workflow.add_edge("context_assembler", "analyst")
     workflow.add_edge("analyst", END)
-    workflow.add_edge("no_results", END)
-
+    
     compiled = workflow.compile()
     logger.info("RAG graph compiled.")
     return compiled

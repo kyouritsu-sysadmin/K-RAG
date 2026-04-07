@@ -2,7 +2,8 @@ import json
 import logging
 from pathlib import Path
 
-from endpoints import hf_chat_completion, claude_chat_completion
+import asyncio
+from endpoints import chat_completion, chat_completion_astream, claude_chat_completion, claude_chat_completion_astream
 from agent.prompts import ANALYST_SYSTEM, ANALYST_USER, NO_RESULTS_RESPONSE
 from agent.nodes.quadrails import context_guardrail
 from tracing import get_langfuse, observe
@@ -80,19 +81,16 @@ def _build_context_and_citations(context_documents: list) -> tuple[str, list[dic
     context_string = "\n\n---\n\n".join(sections)
     return context_string, citations
 
-@observe(name="analyst", as_type="chain")
-def analyze(state: dict) -> dict:
-    """LangGraph node: raw_query + context_documents -> final_answer + citations."""
-    lf = get_langfuse()
+def _prepare_analysis_payload(state: dict, lf=None) -> tuple[list[dict], list[dict]]:
     raw_query = state.get("raw_query", "")
     context_documents = state.get("context_documents", [])
-
+    
     if lf:
         lf.update_current_span(input={"num_documents": len(context_documents)})
 
     if not context_documents:
         logger.warning("No context documents available for analysis.")
-        return {"final_answer": NO_RESULTS_RESPONSE, "citations": []}
+        raise ValueError("NO_CONTEXT")
 
     # Generate the formatted string and the structured citations simultaneously
     context_string, citations = _build_context_and_citations(context_documents)
@@ -104,28 +102,39 @@ def analyze(state: dict) -> dict:
         logger.warning("Context adequacy guardrail triggered. Returning no-results response.")
         if lf:
             lf.update_current_span(level="WARNING", status_message="context_guardrail_blocked")
-        return {"final_answer": NO_RESULTS_RESPONSE, "citations": []}
+        raise ValueError("NO_CONTEXT")
 
     _write_context_log(context_string, citations)
 
+    conversation_history = state.get("conversation_history", [])
+
+    # Build message list: system prompt → prior turns → current question
+    messages = [{"role": "system", "content": ANALYST_SYSTEM}]
+    for turn in conversation_history:
+        messages.append({"role": turn["role"], "content": turn["content"]})
+    messages.append({
+        "role": "user",
+        "content": ANALYST_USER.format(context=context_string, raw_query=raw_query),
+    })
+
+    return messages, citations
+
+
+@observe(name="analyst", as_type="chain")
+def analyze(state: dict) -> dict:
+    """LangGraph node: raw_query + context_documents -> final_answer + citations."""
+    lf = get_langfuse()
     model_name = state.get("model_name", "")
+    
+    try:
+        messages, citations = _prepare_analysis_payload(state, lf)
+    except ValueError:
+        return {"final_answer": NO_RESULTS_RESPONSE, "citations": []}
 
     if "Claude" in model_name:
-        response = claude_chat_completion(
-            messages=[
-                {"role": "system", "content": ANALYST_SYSTEM},
-                {"role": "user", "content": ANALYST_USER.format(context=context_string, raw_query=raw_query)},
-            ],
-            temperature=0.0,
-        )
+        response = claude_chat_completion(messages=messages, temperature=0.0)
     else:
-        response = hf_chat_completion(
-            messages=[
-                {"role": "system", "content": ANALYST_SYSTEM},
-                {"role": "user", "content": ANALYST_USER.format(context=context_string, raw_query=raw_query)},
-            ],
-            temperature=0.0,
-        )
+        response = chat_completion(messages=messages, temperature=0.0)
 
     final_answer = response["message"]["content"]
 
@@ -140,3 +149,28 @@ def analyze(state: dict) -> dict:
         "final_answer": final_answer,
         "citations": citations,
     }
+
+
+async def analyze_astream(state: dict):
+    """
+    Async generator version of analyze().
+    Yields str tokens from the LLM, then a final dict:
+      {"type": "done", "citations": [...]}
+    """
+    model_name = state.get("model_name", "")
+
+    try:
+        messages, citations = _prepare_analysis_payload(state)
+    except ValueError:
+        yield NO_RESULTS_RESPONSE
+        yield {"type": "done", "citations": []}
+        return
+
+    if "Claude" in model_name:
+        async for token in claude_chat_completion_astream(messages=messages, temperature=0.0):
+            yield token
+    else:
+        async for token in chat_completion_astream(messages=messages, temperature=0.0):
+            yield token
+
+    yield {"type": "done", "citations": citations}

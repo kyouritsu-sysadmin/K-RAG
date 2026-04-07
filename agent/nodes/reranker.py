@@ -5,7 +5,7 @@ from pathlib import Path
 
 from langchain_core.documents import Document
 from dotenv import load_dotenv
-from endpoints import hf_rerank
+from endpoints import rerank_documents
 from tracing import get_langfuse, observe
 
 load_dotenv()
@@ -44,7 +44,7 @@ def rerank(state: dict) -> dict:
 
     # 1. Score all candidates with the cross-encoder
     documents_text = [doc.page_content for doc in children]
-    scores = hf_rerank(anchor_query, documents_text)
+    scores = rerank_documents(anchor_query, documents_text)
 
     if len(scores) != len(children):
         logger.error(

@@ -15,7 +15,11 @@ env/
 
 # Data and database (large local files)
 data/
-database/
+database/decode_test.py
+database/verify_db.py
+database/chroma_client.py
+database/inspect_parent_store.py
+
 
 # Ingest outputs
 ingest/results/

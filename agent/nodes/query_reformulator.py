@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from endpoints import claude_chat_completion
+from endpoints import chat_completion
 from agent.prompts import QUERY_REFORMULATOR_SYSTEM, QUERY_REFORMULATOR_USER
 from agent.nodes.quadrails import query_guardrail
 from tracing import get_langfuse, observe
@@ -55,7 +55,7 @@ def reformulate_query(state: dict) -> dict:
     LangGraph node: raw_query → refined_queries + metadata_filters.
 
     1. Runs the input-sanitiser guardrail before any LLM call.
-    2. Calls Claude to generate 3 search variants + structured filters.
+    2. Calls SiliconFlow (primary) or HF to generate search variants + filters.
     3. Falls back to the sanitised raw query on any LLM or parse failure.
     """
     lf = get_langfuse()
@@ -85,7 +85,7 @@ def reformulate_query(state: dict) -> dict:
     refined_queries: list
     metadata_filters: dict | None
     try:
-        response = claude_chat_completion(
+        response = chat_completion(
             messages=[
                 {"role": "system", "content": QUERY_REFORMULATOR_SYSTEM},
                 {"role": "user", "content": QUERY_REFORMULATOR_USER.format(raw_query=safe_query)},
