@@ -49,3 +49,5 @@ pipeline_execution.log
 security_audit_report.md
 security_audit_overview.md
 test_pipeline.py
+
+ui/.gitignore
