@@ -4,18 +4,18 @@ import asyncio
 import logging
 from pathlib import Path
 import chromadb
-import ollama
 from langchain_core.documents import Document
 from dotenv import load_dotenv
 
 from tracing import get_langfuse, observe
+from endpoints import embed_query
+from agent.utils import write_debug_json_log
 
 load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CHROMA_PERSIST_DIR = str(PROJECT_ROOT / os.getenv("CHROMA_PERSIST_DIR", "database/chroma_db"))
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "manufacturing_chunks")
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "bge-m3")
 VECTOR_SEARCH_K = int(os.getenv("VECTOR_SEARCH_K", "10"))
 
 _LOG_DIR = PROJECT_ROOT / "logs"
@@ -28,27 +28,22 @@ def _write_retrieval_log(
     refined_queries: list,
     metadata_filters,
 ) -> None:
-    try:
-        _LOG_DIR.mkdir(exist_ok=True)
-        payload = {
-            "refined_queries": refined_queries,
-            "metadata_filters": metadata_filters,
-            "num_retrieved": len(documents),
-            "documents": [
-                {
-                    "retrieval_rank": doc.metadata.get("retrieval_rank"),
-                    "cosine_similarity": doc.metadata.get("cosine_similarity"),
-                    "file_name": doc.metadata.get("file_name", ""),
-                    "parent_id": doc.metadata.get("parent_id", ""),
-                    "content": doc.page_content,
-                }
-                for doc in documents
-            ],
-        }
-        with open(_LOG_DIR / "retrieval.json", "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-    except OSError as exc:
-        logger.warning("Could not write retrieval log: %s", type(exc).__name__)
+    payload = {
+        "refined_queries": refined_queries,
+        "metadata_filters": metadata_filters,
+        "num_retrieved": len(documents),
+        "documents": [
+            {
+                "retrieval_rank": doc.metadata.get("retrieval_rank"),
+                "cosine_similarity": doc.metadata.get("cosine_similarity"),
+                "file_name": doc.metadata.get("file_name", ""),
+                "parent_id": doc.metadata.get("parent_id", ""),
+                "content": doc.page_content,
+            }
+            for doc in documents
+        ],
+    }
+    write_debug_json_log(_LOG_DIR, "retrieval.json", payload)
 
 
 def _build_where_filter(metadata_filters: dict | None) -> dict | None:
@@ -78,16 +73,6 @@ def _get_collection():
     client = chromadb.PersistentClient(path=CHROMA_PERSIST_DIR)
     return client.get_collection(name=CHROMA_COLLECTION)
 
-def _embed_query(query: str) -> list | None:
-    """Embeds a single query string via Ollama. Returns None on failure."""
-    try:
-        response = ollama.embed(model=EMBEDDING_MODEL, input=query)
-        emb = response.get("embeddings", [response.get("embedding")])[0]
-        return emb if emb else None
-    except Exception as exc:
-        logger.error("Failed to embed query '%s…': %s", query[:40], type(exc).__name__)
-        return None
-
 @observe(name="retriever", as_type="retriever")
 def retrieve(state: dict) -> dict:
     """LangGraph node: refined_queries + metadata_filters -> retrieved_children."""
@@ -114,13 +99,13 @@ def retrieve(state: dict) -> dict:
 
     async def _embed_all():
         tasks = [
-            asyncio.to_thread(_embed_query, q)
+            asyncio.to_thread(embed_query, q)
             for q in refined_queries
         ]
         return await asyncio.gather(*tasks)
 
     raw_embeddings = loop.run_until_complete(_embed_all()) if not loop.is_running() else [
-        _embed_query(q) for q in refined_queries
+        embed_query(q) for q in refined_queries
     ]
     query_embeddings = [e for e in raw_embeddings if e is not None]
 

@@ -7,6 +7,7 @@ import os
 import logging
 from typing import List, Dict, Any, Optional
 
+import ollama
 from dotenv import load_dotenv
 from tracing import get_langfuse, observe
 
@@ -29,6 +30,8 @@ _HF_RERANKER_MODEL = os.getenv("HF_RERANKER_MODEL", "Qwen/Qwen3-Reranker-0.6B")
 
 _ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 _ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
+
+_EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "bge-m3")
 
 _USER_ERROR_MSG = "エラーが発生しました。しばらくしてからもう一度お試しください。"
 
@@ -153,3 +156,20 @@ async def claude_chat_completion_astream(messages: List[Dict[str, str]], tempera
     except Exception as exc:
         logger.error(f"Claude streaming failed: {exc}")
         yield _USER_ERROR_MSG
+
+
+@observe(name="embed", as_type="span")
+def embed_query(text: str) -> list | None:
+    """Get embedding for a single text using the configured provider (Ollama)."""
+    lf = get_langfuse()
+    if lf:
+        lf.update_current_span(input={"text_length": len(text), "model": _EMBEDDING_MODEL})
+    try:
+        response = ollama.embed(model=_EMBEDDING_MODEL, input=text)
+        emb = response.get("embeddings", [response.get("embedding")])[0]
+        return emb if emb else None
+    except Exception as exc:
+        logger.error(f"Embedding failed: {exc}")
+        if lf:
+            lf.update_current_span(level="ERROR", status_message=str(exc))
+        return None

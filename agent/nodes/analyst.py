@@ -7,6 +7,7 @@ from endpoints import chat_completion, chat_completion_astream, claude_chat_comp
 from agent.prompts import ANALYST_SYSTEM, ANALYST_USER, NO_RESULTS_RESPONSE
 from agent.nodes.quadrails import context_guardrail
 from tracing import get_langfuse, observe
+from agent.utils import write_debug_json_log
 
 _LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
 
@@ -15,18 +16,13 @@ logger = logging.getLogger(__name__)
 
 def _write_context_log(context_string: str, citations: list[dict]) -> None:
     """Writes the exact context sent to the LLM to logs/context.json."""
-    try:
-        _LOG_DIR.mkdir(exist_ok=True)
-        payload = {
-            "num_documents": len(citations),
-            "context_length_chars": len(context_string),
-            "citations": citations,
-            "context_string": context_string,
-        }
-        with open(_LOG_DIR / "context.json", "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-    except OSError as exc:
-        logger.warning("Could not write context log: %s", type(exc).__name__)
+    payload = {
+        "num_documents": len(citations),
+        "context_length_chars": len(context_string),
+        "citations": citations,
+        "context_string": context_string,
+    }
+    write_debug_json_log(_LOG_DIR, "context.json", payload)
 
 def _build_context_and_citations(context_documents: list) -> tuple[str, list[dict]]:
     """

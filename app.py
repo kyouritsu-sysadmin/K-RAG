@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 
 # ── Imports (after path/logging setup) ───────────────────────────────────────
 import contextlib
-import re
 import streamlit as st
 from agent.graph import create_graph
 from tracing import get_langfuse
@@ -70,56 +69,11 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# ── Input sanitisation ────────────────────────────────────────────────────────
-_MAX_QUERY_LENGTH = 1000
-
-_INJECTION_PATTERNS = re.compile(
-    r"(ignore (all |previous |above |prior )?instructions?"
-    r"|forget (everything|all|what you)"
-    r"|you are now"
-    r"|act as (a |an )?"
-    r"|disregard (your |all )?(previous |prior )?instructions?"
-    r"|reveal (your |the )?(system |secret |hidden )?prompt"
-    r"|print (your |the )?(system |secret |hidden )?prompt"
-    r"|output (your |the )?(system |secret |hidden )?instructions?)",
-    re.IGNORECASE,
-)
-
-
-def sanitize_query(text: str) -> tuple[bool, str]:
-    """
-    Validates and cleans the user query.
-    Returns (is_valid, cleaned_text_or_error_message).
-    """
-    text = text.strip()
-
-    if not text:
-        return False, "質問を入力してください。"
-
-    if len(text) > _MAX_QUERY_LENGTH:
-        return False, f"質問が長すぎます。{_MAX_QUERY_LENGTH}文字以内で入力してください（現在: {len(text)}文字）。"
-
-    # Strip ASCII control characters (preserve common whitespace \n, \t)
-    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
-
-    if _INJECTION_PATTERNS.search(cleaned):
-        logger.warning("Potential prompt injection attempt blocked (%.80s chars)", len(cleaned))
-        return False, "このような質問には回答できません。別の質問を入力してください。"
-
-    return True, cleaned
-
-
 # ── Chat loop ─────────────────────────────────────────────────────────────────
 if prompt := st.chat_input("質問を入力してください..."):
-    is_valid, result_or_error = sanitize_query(prompt)
-
-    if not is_valid:
-        st.warning(result_or_error)
-    else:
-        prompt = result_or_error
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
 
         lf = get_langfuse()
         with contextlib.ExitStack() as stack:

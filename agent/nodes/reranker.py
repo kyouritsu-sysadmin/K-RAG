@@ -7,6 +7,7 @@ from langchain_core.documents import Document
 from dotenv import load_dotenv
 from endpoints import rerank_documents
 from tracing import get_langfuse, observe
+from agent.utils import write_debug_json_log
 
 load_dotenv()
 
@@ -117,38 +118,27 @@ def _write_reranker_log(
     num_above_threshold: int,
 ) -> None:
     """Writes the ranked list passed to the context stage to logs/reranker.json."""
-    try:
-        _LOG_DIR.mkdir(exist_ok=True)
-        payload = {
-            "threshold": RERANKER_THRESHOLD,
-            "num_candidates": num_candidates,
-            "num_above_threshold": num_above_threshold,
-            "num_kept": len(top_docs),
-            "documents": [
-                {
-                    "reranker_rank": rank + 1,
-                    "reranker_score": doc.metadata.get("reranker_score"),
-                    "cosine_similarity": doc.metadata.get("cosine_similarity"),
-                    "file_name": doc.metadata.get("file_name", ""),
-                    "parent_id": doc.metadata.get("parent_id", ""),
-                    "content": doc.page_content,
-                }
-                for rank, doc in enumerate(top_docs)
-            ],
-        }
-        with open(_LOG_DIR / "reranker.json", "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-    except OSError as exc:
-        logger.warning("Could not write reranker log: %s", type(exc).__name__)
+    payload = {
+        "threshold": RERANKER_THRESHOLD,
+        "num_candidates": num_candidates,
+        "num_above_threshold": num_above_threshold,
+        "num_kept": len(top_docs),
+        "documents": [
+            {
+                "reranker_rank": rank + 1,
+                "reranker_score": doc.metadata.get("reranker_score"),
+                "cosine_similarity": doc.metadata.get("cosine_similarity"),
+                "file_name": doc.metadata.get("file_name", ""),
+                "parent_id": doc.metadata.get("parent_id", ""),
+                "content": doc.page_content,
+            }
+            for rank, doc in enumerate(top_docs)
+        ],
+    }
+    write_debug_json_log(_LOG_DIR, "reranker.json", payload)
 
 
 def _write_debug_dump(data: list[dict]) -> None:
     """Writes full candidate score data to logs/reranker_debug.json (debug mode only)."""
-    try:
-        _LOG_DIR.mkdir(exist_ok=True)
-        debug_file = _LOG_DIR / "reranker_debug.json"
-        with open(debug_file, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-        logger.debug("Reranker debug dump written to logs/reranker_debug.json")
-    except OSError as exc:
-        logger.warning("Could not write reranker debug dump: %s", type(exc).__name__)
+    write_debug_json_log(_LOG_DIR, "reranker_debug.json", data)
+    logger.debug("Reranker debug dump written to logs/reranker_debug.json")
